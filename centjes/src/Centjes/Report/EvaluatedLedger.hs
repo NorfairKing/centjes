@@ -895,7 +895,7 @@ data ProcessState ann = ProcessState
   { processStateBalancesWithVirtual :: !(AccountBalances ann),
     processStateBalancesWithoutVirtual :: !(AccountBalances ann),
     processStatePriceGraph :: !(PriceGraph Day (Currency ann)),
-    processStateMemoisedPriceGraph :: !(MemoisedPriceGraph (Currency ann))
+    processStateMemoisedPriceGraph :: MemoisedPriceGraph (Currency ann)
   }
 
 processEntries ::

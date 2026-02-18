@@ -12,9 +12,9 @@ where
 
 import Centjes.Convert.PriceGraph (PriceGraph (..))
 import qualified Centjes.Convert.PriceGraph as PriceGraph
+import Control.Monad (join)
 import Data.Map.Lazy (Map)
 import qualified Data.Map.Lazy as M
-import Data.Maybe
 import qualified Data.Set as S
 import Data.Validity
 import Data.Validity.Containers ()
@@ -29,7 +29,7 @@ import Prelude hiding (lookup)
 -- original price graph.
 -- The lookup will only be done the first time, after that laziness will
 -- memoise the result for us.
-newtype MemoisedPriceGraph cur = MemoisedPriceGraph {unMemoisedPriceGraph :: Map (cur, cur) ConversionRate}
+newtype MemoisedPriceGraph cur = MemoisedPriceGraph {unMemoisedPriceGraph :: Map (cur, cur) (Maybe ConversionRate)}
   deriving (Show, Generic)
 
 instance (Validity cur, Show cur, Ord cur) => Validity (MemoisedPriceGraph cur)
@@ -45,15 +45,14 @@ fromPriceGraph pg@(PriceGraph m) =
   let allCurrencies = S.fromList $ do
         (from, m') <- M.toList m
         from : M.keys m'
-      allRates = do
+      allPairs = M.fromList $ do
         from <- S.toList allCurrencies
         to <- S.toList allCurrencies
-        rate <- maybeToList $ PriceGraph.lookup pg from to
-        pure ((from, to), rate)
-   in MemoisedPriceGraph $ M.fromList allRates
+        pure ((from, to), PriceGraph.lookup pg from to)
+   in MemoisedPriceGraph allPairs
 
 lookup :: forall cur. (Ord cur) => MemoisedPriceGraph cur -> cur -> cur -> Maybe Money.ConversionRate
 lookup (MemoisedPriceGraph m) from to =
   if from == to
     then Just ConversionRate.oneToOne
-    else M.lookup (from, to) m
+    else join $ M.lookup (from, to) m
