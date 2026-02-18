@@ -16,7 +16,6 @@ import Centjes.Convert.MemoisedPriceGraph (MemoisedPriceGraph)
 import qualified Centjes.Convert.MemoisedPriceGraph as MemoisedPriceGraph
 import Centjes.Ledger
 import Centjes.Location
-import Centjes.Report.Balance (AccountBalances)
 import Centjes.Report.EvaluatedLedger
 import qualified Centjes.Timestamp as Timestamp
 import Centjes.Validation

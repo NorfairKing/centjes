@@ -4,7 +4,6 @@
 module Centjes.Report.EvaluatedLedgerSpec (spec) where
 
 import Centjes.Ledger.Gen ()
-import Centjes.Report.Balance (balanceTransaction)
 import Centjes.Report.EvaluatedLedger
 import Test.Syd
 import Test.Syd.Validity
