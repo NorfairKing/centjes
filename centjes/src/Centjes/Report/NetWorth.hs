@@ -1,5 +1,3 @@
-{-# LANGUAGE DeriveGeneric #-}
-{-# LANGUAGE DerivingVia #-}
 {-# LANGUAGE FlexibleInstances #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE RecordWildCards #-}
@@ -24,11 +22,9 @@ import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
 import Data.Maybe
 import Data.Time
-import Data.Validity (Validity)
 import Data.Vector (Vector)
 import qualified Data.Vector as V
 import Error.Diagnose
-import GHC.Generics (Generic)
 import qualified Money.Account as Money (Account)
 import qualified Money.MultiAccount as MultiAccount
 
@@ -36,15 +32,12 @@ data NetWorthReport ann = NetWorthReport
   { netWorthReportCurrency :: !(Currency ann),
     netWorthReportEntries :: !(Vector (Day, Money.Account))
   }
-  deriving (Show, Generic)
+  deriving (Show)
 
 data NetWorthError ann
   = NetWorthErrorBalance !(BalanceError ann)
   | NetWorthErrorConvert !(ConvertError ann)
   | NetWorthErrorCouldNotSum !Day
-  deriving (Show, Generic)
-
-instance (Validity ann, Show ann, Ord ann) => Validity (NetWorthError ann)
 
 instance ToReport (NetWorthError SourceSpan) where
   toReport = \case
