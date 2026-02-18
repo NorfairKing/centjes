@@ -14,6 +14,9 @@ module Centjes.Report.Balance
     produceBalancedLedger,
     produceBalanceReport,
     balanceTransaction,
+    filterAccountBalances,
+    convertAccountBalances,
+    fillAccountBalances,
   )
 where
 
