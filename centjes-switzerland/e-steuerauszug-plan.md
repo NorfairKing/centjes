@@ -29,6 +29,150 @@ Within the Wertschriftenverzeichnis, eCH-0119 names the same positions as
 Ziffer 539 (Bruttoerträge A), 542 (Bruttoerträge B) and 540
 (Verrechnungssteueranspruch).
 
+## Orientation
+
+Work happens on the `e-steuerauszug` branch, where this file lives.
+
+### Where things are
+
+Everything is in `centjes-switzerland/`.
+
+| Path | What it is |
+| --- | --- |
+| `src/Centjes/Switzerland/Command/Taxes.hs` | the command; builds the packet |
+| `src/Centjes/Switzerland/Report/Taxes.hs` | re-export surface |
+| `src/Centjes/Switzerland/Report/Taxes/Types.hs` | `TaxesInput`, `TaxesReport`, and `parseTaxesInput` |
+| `src/Centjes/Switzerland/Report/Taxes/ETax.hs` | the eCH-0119 XML, to be deleted |
+| `src/Centjes/Switzerland/Report/Taxes/Typst.hs` | the typst `Input` that drives `README.pdf` |
+| `src/Centjes/Switzerland/XML.hs` | `ToElement`, `ToNodes`, per-standard element helpers |
+| `src/Centjes/Switzerland/Schema.hs` | embeds the XSD directory, `withEmbeddedSchemaDir` |
+| `assets/taxes.typ` | the `README.pdf` template |
+| `assets/schemas/catalog.xml` | hand-written xmllint catalog |
+| `nix/schemas.nix` | hash-pinned XSD fetches |
+| `test_resources/{empty,example}/` | the two golden scenarios |
+
+`Report/VAT/EMWST.hs` is the worked example of exactly the pipeline being built
+here: a report type, `ToElement` instances, `produceXMLReport`,
+`xmlReportDocument`, `xmlRenderSettings`, then `Command/VAT.hs` writing it and
+validating it with `xmllint` against the embedded schemas.
+Copy its shape rather than inventing one.
+It is also why `XML.hs`, `Schema.hs` and the eCH-0217 closure survive step 1.
+
+### Build and test
+
+```
+nix develop
+cabal build centjes-switzerland --ghc-options=-Werror
+cabal test centjes-switzerland
+cabal test centjes-switzerland --test-options "--golden-start"   # new goldens
+cabal test centjes-switzerland --test-options "--golden-reset"   # changed goldens
+nix flake check
+```
+
+Deleting or adding modules means regenerating the derived files, which the
+pre-commit hooks do:
+
+```
+pre-commit run -a hpack        # centjes-switzerland.cabal
+pre-commit run -a cabal2nix    # default.nix
+pre-commit run -a ormolu
+```
+
+`nix flake check` runs `weeder-check`, which will fail on anything step 1
+orphans. That is the signal the deletion is complete, not a nuisance.
+
+### Adding zint
+
+Two sites, and the nixpkgs attribute is `zint-qt`; plain `zint` throws
+"has been renamed to/replaced by 'zint-qt'".
+
+* `nix/overlay.nix`, the `wrapProgram ... --prefix PATH` list that currently
+  names `final.typst` and `final.libxml2`
+* `flake.nix`, the dev shell `buildInputs` that currently name `libxml2` and
+  `typst`
+
+### Re-reading the official documents
+
+They are PDFs and the useful parts are tables, so extract with layout preserved:
+
+```
+nix run nixpkgs#poppler-utils -- pdftotext -layout doc.pdf doc.txt
+```
+
+The attribute is `poppler-utils`, not `poppler_utils`.
+Note that ech.ch serves some documents over http only, and the schemas live on
+`share.ech.ch` rather than `www.ech.ch`.
+
+### Known-good reference statement
+
+This validates against eCH-0196 2.2 with the catalog below.
+It is the smallest thing that does, and it is a self-issued statement with no
+clearing number, no UID and no signature.
+Keep it as the shape to aim at, and as the first golden.
+
+```xml
+<?xml version="1.0" encoding="UTF-8"?>
+<taxStatement xmlns="http://www.ech.ch/xmlns/eCH-0196/2"
+              minorVersion="0"
+              id="CH00000012025123101"
+              creationDate="2026-01-15T10:00:00"
+              taxPeriod="2025"
+              periodFrom="2025-01-01"
+              periodTo="2025-12-31"
+              canton="ZH"
+              totalTaxValue="12345.67"
+              totalGrossRevenueA="12.34"
+              totalGrossRevenueB="0"
+              totalWithHoldingTaxClaim="4.32">
+  <institution name="Centjes self-issued"/>
+  <client clientNumber="1" firstName="Syd" lastName="Example"/>
+  <listOfBankAccounts totalTaxValue="12345.67" totalGrossRevenueA="12.34"
+                      totalGrossRevenueB="0" totalWithHoldingTaxClaim="4.32">
+    <bankAccount bankAccountName="Neon CHF" bankAccountCountry="CH"
+                 bankAccountCurrency="CHF" totalTaxValue="12345.67"
+                 totalGrossRevenueA="12.34" totalGrossRevenueB="0"
+                 totalWithHoldingTaxClaim="4.32">
+      <taxValue referenceDate="2025-12-31" balanceCurrency="CHF"
+                balance="12345.67" value="12345.67"/>
+      <payment paymentDate="2025-12-31" amountCurrency="CHF" amount="12.34"
+               grossRevenueA="12.34" grossRevenueB="0" withHoldingTaxClaim="4.32"/>
+    </bankAccount>
+  </listOfBankAccounts>
+</taxStatement>
+```
+
+The catalog entries that resolve its imports, to be merged into
+`assets/schemas/catalog.xml`:
+
+```xml
+<uri name="http://www.ech.ch/xmlns/eCH-0007/6/eCH-0007-6-0.xsd" uri="eCH-0007-6-0.xsd" />
+<uri name="http://www.ech.ch/xmlns/eCH-0008/3/eCH-0008-3-0.xsd" uri="eCH-0008-3-0.xsd" />
+<uri name="http://www.ech.ch/xmlns/eCH-0010/7/eCH-0010-7-0.xsd" uri="eCH-0010-7-0.xsd" />
+<uri name="http://www.ech.ch/xmlns/eCH-0097/4/eCH-0097-4-0.xsd" uri="eCH-0097-4-0.xsd" />
+```
+
+The eCH-0007/6 and eCH-0008/3 lines already exist in the catalog under the
+eCH-0217 dependency closure, so only the eCH-0010/7 and eCH-0097/4 lines are
+new.
+
+### Known-good barcode command
+
+Produces exactly one 290x35 px segment at the eCH geometry.
+`I` is the 1-based segment index, `C` the segment count, and the 12-digit ID is
+the four `PDFMacroFileId` triplets.
+
+```
+zint --barcode=55 --binary --cols=13 --rows=35 --secure=4 \
+     --structapp=I,C,899123456789 \
+     --noquietzones --scale=0.5 --height=35 \
+     --output=segment.png --input=chunk.bin
+```
+
+Swap `--output`/`--input` for `--dump` to get the 35-line hex matrix used for
+golden tests.
+Assert that it is exactly 35 lines: zint grows the symbol silently if a chunk is
+too large.
+
 ## Why not just upload the eCH-0119 XML
 
 There is no channel for it.
