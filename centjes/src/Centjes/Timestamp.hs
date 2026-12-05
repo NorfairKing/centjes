@@ -11,7 +11,6 @@ module Centjes.Timestamp
     SecondOfDay (..),
     comparePartially,
     fromString,
-    fromText,
     toString,
     toText,
     toDay,
@@ -97,9 +96,6 @@ minuteFromLocalTime (LocalTime d tod) = TimestampMinute d (MinuteOfDay (floor (t
 
 secondFromLocalTime :: LocalTime -> Timestamp
 secondFromLocalTime (LocalTime d tod) = TimestampSecond d (SecondOfDay (floor (timeOfDayToTime tod)))
-
-fromText :: Text -> Maybe Timestamp
-fromText = fromString . T.unpack
 
 newtype MinuteOfDay = MinuteOfDay {unMinuteOfDay :: Word16}
   deriving (Show, Eq, Ord, Generic)

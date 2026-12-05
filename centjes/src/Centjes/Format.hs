@@ -6,13 +6,14 @@ module Centjes.Format
   ( formatModule,
     formatDeclaration,
     formatCurrencyDeclaration,
-    formatAccountDeclaration,
-    formatTagDeclaration,
-    formatPriceDeclaration,
     formatRationalExpression,
-    formatTransaction,
     formatTransactionExtra,
+    renderDocText,
     moduleDoc,
+    accountDeclarationDoc,
+    tagDeclarationDoc,
+    priceDeclarationDoc,
+    transactionDoc,
     SyntaxElement (..),
   )
 where
@@ -46,20 +47,8 @@ formatDeclaration = renderDocText . declarationDoc
 formatCurrencyDeclaration :: CurrencyDeclaration l -> Text
 formatCurrencyDeclaration = renderDocText . currencyDeclarationDoc
 
-formatAccountDeclaration :: AccountDeclaration l -> Text
-formatAccountDeclaration = renderDocText . accountDeclarationDoc
-
-formatTagDeclaration :: TagDeclaration l -> Text
-formatTagDeclaration = renderDocText . tagDeclarationDoc
-
-formatPriceDeclaration :: PriceDeclaration l -> Text
-formatPriceDeclaration = renderDocText . priceDeclarationDoc
-
 formatRationalExpression :: RationalExpression l -> Text
 formatRationalExpression = renderDocText . rationalExpressionDoc
-
-formatTransaction :: Transaction l -> Text
-formatTransaction = renderDocText . transactionDoc
 
 formatTransactionExtra :: TransactionExtra l -> Text
 formatTransactionExtra = renderDocText . transactionExtraDoc

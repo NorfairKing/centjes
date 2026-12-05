@@ -17,11 +17,11 @@ spec = do
     it "produces valid values" $
       producesValid Timestamp.toText
 
-  describe "fromText" $
-    it "roundtrips with toText" $
+  describe "fromString" $
+    it "roundtrips with toString" $
       forAllValid $ \ts -> do
-        let rendered = toText ts
-        context (show rendered) $ fromText rendered `shouldBe` Just ts
+        let rendered = Timestamp.toString ts
+        context rendered $ Timestamp.fromString rendered `shouldBe` Just ts
 
   describe "toString" $
     it "produces valid values" $

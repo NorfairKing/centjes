@@ -5,12 +5,6 @@
 {-# OPTIONS -w #-}
 module Centjes.Parse.Happy
   ( parseModule
-  , parseDeclaration
-  , parseCurrencyDeclaration
-  , parseAccountDeclaration
-  , parseTagDeclaration
-  , parsePriceDeclaration
-  , parseTransaction
   ) where
 
 import Centjes.AccountName as AccountName
@@ -39,12 +33,6 @@ import qualified Data.Text as T
 -- https://gitlab.haskell.org/ghc/ghc/-/blob/e2520df3fffa0cf22fb19c5fb872832d11c07d35/compiler/GHC/Parser.y
 
 %name moduleParser module
-%name declarationParser declaration
-%name currencyDeclarationParser currency_dec
-%name accountDeclarationParser account_dec
-%name tagDeclarationParser tag_dec
-%name priceDeclarationParser price_dec
-%name transactionParser transaction_dec
 
 %tokentype { Token }
 %monad { Alex }
@@ -113,17 +101,6 @@ comment_run
 comment_line
   :: { Located Comment }
   : tok_comment { parseComment $1 }
-
-declaration
-  :: { LDeclaration }
-  : comment_dec { sL1 $1 $ DeclarationComment $1 }
-  | non_comment_dec { $1 }
-
--- Note: Only reachable as the start symbol of 'parseDeclaration', so a comment
--- line can only be followed by another one here, not by a next declaration.
-comment_dec
-  :: { Located Comment }
-  : some(comment_line) {% requireComments (NE.toList $1) }
 
 non_comment_dec
   :: { LDeclaration }
@@ -467,12 +444,6 @@ commentDeclarations = \case
   Nothing -> []
   Just lc -> [sL1 lc (DeclarationComment lc)]
 
--- Note: 'some' guarantees the list is not empty, which the type does not.
-requireComments :: [Located Comment] -> Alex (Located Comment)
-requireComments cs = case combineComments cs of
-  Nothing -> alexError "Empty run of comment lines"
-  Just lc -> pure lc
-
 combineDescriptions :: NonEmpty (Located Description) -> Located Description
 combineDescriptions dss@(d:|ds) = sBL d ds $ sconcat (NE.map locatedValue dss)
 
@@ -507,21 +478,4 @@ happyError (Located p t) =
 parseModule :: Path Abs Dir -> Path Rel File -> Text -> Either String LModule
 parseModule base fp = runAlex' moduleParser base fp . T.unpack
 
-parseDeclaration :: Path Abs Dir -> Path Rel File -> Text -> Either String (Declaration SourceSpan)
-parseDeclaration base fp = runAlex' (locatedValue <$> declarationParser) base fp . T.unpack
-
-parseCurrencyDeclaration :: Path Abs Dir -> Path Rel File -> Text -> Either String (CurrencyDeclaration SourceSpan)
-parseCurrencyDeclaration base fp = runAlex' (locatedValue <$> currencyDeclarationParser) base fp . T.unpack
-
-parseAccountDeclaration :: Path Abs Dir -> Path Rel File -> Text -> Either String (AccountDeclaration SourceSpan)
-parseAccountDeclaration base fp = runAlex' (locatedValue <$> accountDeclarationParser) base fp . T.unpack
-
-parseTagDeclaration :: Path Abs Dir -> Path Rel File -> Text -> Either String (TagDeclaration SourceSpan)
-parseTagDeclaration base fp = runAlex' (locatedValue <$> tagDeclarationParser) base fp . T.unpack
-
-parsePriceDeclaration :: Path Abs Dir -> Path Rel File -> Text -> Either String (PriceDeclaration SourceSpan)
-parsePriceDeclaration base fp = runAlex' (locatedValue <$> priceDeclarationParser) base fp . T.unpack
-
-parseTransaction :: Path Abs Dir -> Path Rel File -> Text -> Either String (Transaction SourceSpan)
-parseTransaction base fp = runAlex' (locatedValue <$> transactionParser) base fp . T.unpack
 }

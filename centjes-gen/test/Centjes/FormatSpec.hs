@@ -106,10 +106,10 @@ spec = do
       parseFormatRoundtrip name parser formatter =
         withFrozenCallStack $ parseFormatRoundtripWith id name parser formatter
   parseFormatRoundtrip "currency" parseCurrencyDeclaration formatCurrencyDeclaration
-  parseFormatRoundtrip "account" parseAccountDeclaration formatAccountDeclaration
-  parseFormatRoundtrip "tag" parseTagDeclaration formatTagDeclaration
-  parseFormatRoundtrip "price" parsePriceDeclaration formatPriceDeclaration
-  parseFormatRoundtrip "transaction" parseTransaction formatTransaction
+  parseFormatRoundtrip "account" parseAccountDeclaration (renderDocText . accountDeclarationDoc)
+  parseFormatRoundtrip "tag" parseTagDeclaration (renderDocText . tagDeclarationDoc)
+  parseFormatRoundtrip "price" parsePriceDeclaration (renderDocText . priceDeclarationDoc)
+  parseFormatRoundtrip "transaction" parseTransaction (renderDocText . transactionDoc)
   parseFormatRoundtrip "declaration" parseDeclaration formatDeclaration
   parseFormatRoundtrip "module" parseModule formatModule
 

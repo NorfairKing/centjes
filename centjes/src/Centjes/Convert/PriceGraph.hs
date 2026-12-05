@@ -7,16 +7,11 @@ module Centjes.Convert.PriceGraph
   ( PriceGraph (..),
     Direction (..),
     empty,
-    singleton,
     insert,
-    fromList,
-    lookup,
-    lookup',
     lookupAllTo,
   )
 where
 
-import Data.Foldable
 import Data.Map.Strict (Map)
 import qualified Data.Map.Strict as M
 import Data.Maybe
@@ -28,7 +23,6 @@ import Data.Validity.Containers ()
 import GHC.Generics (Generic)
 import Money.ConversionRate as ConversionRate
 import qualified Money.ConversionRate as Money (ConversionRate)
-import Prelude hiding (lookup)
 
 {-# ANN module ("DisableMutations" :: String) #-}
 
@@ -56,12 +50,6 @@ unDirection = \case
 empty :: PriceGraph priority cur
 empty = PriceGraph M.empty
 
-singleton :: (Ord cur) => cur -> cur -> Money.ConversionRate -> priority -> PriceGraph priority cur
-singleton from to rate priority =
-  if from == to
-    then empty
-    else insert from to rate priority empty
-
 insert ::
   forall priority cur.
   (Ord cur) =>
@@ -79,43 +67,6 @@ insert from to rate priority p@(PriceGraph m) =
         M.insertWith M.union to (M.singleton from (DirectionBackward (ConversionRate.invert rate, priority))) $
           M.insertWith M.union from (M.singleton to (DirectionForward (rate, priority))) m
 
-fromList :: (Ord cur) => [((cur, cur), (Money.ConversionRate, priority))] -> PriceGraph priority cur
-fromList = foldl' (\ps ((c1, c2), (r, p)) -> insert c1 c2 r p ps) empty
-
-lookup ::
-  forall priority cur.
-  (Show priority, Ord priority, Ord cur) =>
-  PriceGraph priority cur ->
-  cur ->
-  cur ->
-  Maybe Money.ConversionRate
-lookup pg from to =
-  if from == to
-    then Just ConversionRate.oneToOne
-    else go ConversionRate.oneToOne . fst <$> lookup' pg from to
-  where
-    go r = \case
-      PathStart _ -> r
-      PathFrom _ r' p -> go (ConversionRate.compose r r') p
-
--- Strategy note: We use the path with the most recent prices, and of those the
--- shortest one.
---
--- Note that this function only returns paths with at least one step.
--- A -> A will not be considered here but in 'lookup'.
-lookup' ::
-  forall priority cur.
-  (Show priority, Ord priority, Ord cur) =>
-  PriceGraph priority cur ->
-  cur ->
-  cur ->
-  Maybe (Path cur Money.ConversionRate, WorstPriorityCost priority)
-lookup' (PriceGraph m) =
-  dijkstra edgesFrom buildWorstPriorityCost (<>)
-  where
-    edgesFrom :: cur -> Map cur (Money.ConversionRate, priority)
-    edgesFrom n = M.map unDirection $ fromMaybe M.empty $ M.lookup n m
-
 -- Sort by minimal priority in the chain first (bigger is better, should come first), then the
 -- length of the chain (shorter is better, should come first).
 data WorstPriorityCost priority = WorstPriorityCost !(Down priority) !Word
@@ -128,19 +79,6 @@ instance (Show priority, Ord priority) => Semigroup (WorstPriorityCost priority)
 
 buildWorstPriorityCost :: priority -> WorstPriorityCost priority
 buildWorstPriorityCost p = WorstPriorityCost (Down p) 1
-
-dijkstra ::
-  forall node edge priority cost.
-  (Ord node, Ord cost) =>
-  (node -> Map node (edge, priority)) ->
-  (priority -> cost) ->
-  (cost -> cost -> cost) ->
-  node ->
-  node ->
-  -- Reverse path from goal to start
-  Maybe (Path node edge, cost)
-dijkstra getEdges buildCost combineCost start goal =
-  M.lookup goal (dijkstraAll getEdges buildCost combineCost start)
 
 -- | Run Dijkstra from a single source, returning all reachable nodes with
 -- their shortest paths and costs. The start node itself is excluded from the
