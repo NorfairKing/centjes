@@ -4,7 +4,6 @@ type-class-roots = false
 roots = [
   # General
   ".main$",
-  "^Main.spec$",
   "^Paths_.*",
   # Generated
   "Centjes.Parse.Alex",
@@ -13,6 +12,12 @@ roots = [
   "widgetFile",
 ]
 root-instances = [
+  # Tests and generators use these, and weeder sees neither the test suites
+  # nor the -gen packages.
+  {class = '(^|\.)Show$'},
+  {class = '(^|\.)Eq$'},
+  {class = '(^|\.)Generic$'},
+  {class = '(^|\.)Validity$'},
   { instance = "ParseRoute App", module = "Centjes.Docs.Site.Foundation" },
   { instance = "RouteAttrs App", module = "Centjes.Docs.Site.Foundation" },
   { instance = "Lift DocPage", module = "Centjes.Docs.Site.Static.TH" },
@@ -23,6 +28,4 @@ root-instances = [
   { instance = "Lift AccountName", module = "Centjes.AccountName" },
   { instance = "Lift Tag", module = "Centjes.Tag" },
   { instance = "IsString Tag", module = "Centjes.Tag" },
-  { instance = "Show HappyAction", module = "Centjes.Parse.Happy" },
-  { instance = "Show.*RegisterRevaluation", module = "Centjes.Report.Register" },
 ]

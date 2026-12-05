@@ -1,10 +1,8 @@
-{-# LANGUAGE DeriveDataTypeable #-}
 {-# LANGUAGE DeriveLift #-}
 {-# LANGUAGE FlexibleInstances #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
 {-# LANGUAGE QuasiQuotes #-}
-{-# LANGUAGE RecordWildCards #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 
 module Centjes.Docs.Site.Static.TH where
@@ -26,7 +24,6 @@ import Centjes.Report.Register
 import Centjes.Switzerland.Command.SetAside (renderSetAsideReport)
 import Centjes.Switzerland.Report.SetAside
 import Centjes.Validation
-import Data.Data
 import qualified Data.Map as M
 import Data.Maybe
 import Data.Semigroup
@@ -57,7 +54,7 @@ data DocPage = DocPage
     docPageContents :: !Text,
     docPageRendered :: !Text
   }
-  deriving (Typeable, Lift)
+  deriving (Lift)
 
 docPageKeyFunc :: Path Rel File -> [Text]
 docPageKeyFunc = map T.pack . FP.splitDirectories . FP.dropExtension . toFilePath
@@ -284,14 +281,14 @@ renderChunksHtml = Html.pre . foldMap go
   where
     go :: Chunk -> Html
     go c =
-      Html.span ! HtmlA.style (chunkStyle c) $
+      Html.span ! HtmlA.style (chunkCss (chunkStyle c)) $
         Html.text (chunkText c)
-    chunkStyle :: Chunk -> Html.AttributeValue
-    chunkStyle Chunk {..} =
+    chunkCss :: ChunkStyle -> Html.AttributeValue
+    chunkCss style =
       mconcat $
         catMaybes
           [ do
-              c <- chunkForeground
+              c <- chunkStyleForeground style
               pure $ mconcat ["color:", colorStyle c, ";"]
           ]
     -- We use our own colours for rendering on a light-mode website.

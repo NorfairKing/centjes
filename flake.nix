@@ -6,7 +6,7 @@
   };
 
   inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixos-25.11";
+    nixpkgs.url = "github:NixOS/nixpkgs/nixos-26.11";
     pre-commit-hooks.url = "github:cachix/pre-commit-hooks.nix";
     haskell-dependency-graph-nix.url = "github:NorfairKing/haskell-dependency-graph-nix";
     haskell-dependency-graph-nix.inputs.nixpkgs.follows = "nixpkgs";
@@ -121,6 +121,7 @@
         };
         coverage-report = pkgs.dekking.makeCoverageReport {
           name = "test-coverage-report";
+          threshold = 10;
           packages = [
             "centjes"
             "centjes-import-cornercard"
@@ -137,7 +138,8 @@
         };
         weeder-check = pkgs.weeder-nix.makeWeederCheck {
           weederToml = ./weeder.toml;
-          packages = builtins.attrNames pkgs.haskellPackages.centjesPackages;
+          # The -gen packages only serve the tests, which weeder does not see.
+          packages = builtins.filter (name: !(pkgs.lib.hasSuffix "-gen" name)) (builtins.attrNames pkgs.haskellPackages.centjesPackages);
         };
         hopinion = pkgs.hopinion.makeHopinionCheck {
           src = ./.;
@@ -152,7 +154,7 @@
             nixpkgs-fmt.enable = true;
             nixpkgs-fmt.excludes = [ ".*/default.nix" ".*/options.nix" ];
             deadnix.enable = true;
-            deadnix.excludes = [ ".*/default.nix" ];
+            deadnix.excludes = [ ".*/default.nix" ".*/options.nix" ];
             cabal2nix.enable = true;
             typstyle.enable = true;
           };
