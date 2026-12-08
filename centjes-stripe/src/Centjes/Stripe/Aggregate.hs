@@ -27,6 +27,7 @@ module Centjes.Stripe.Aggregate
     swissVATRates,
     aggregateMonth,
     rowVATRate,
+    taxRounding,
   )
 where
 
@@ -37,10 +38,10 @@ import Centjes.Switzerland.Report.VAT.Types (allVATRates, vatRateRatio)
 import Centjes.Validation
 import Control.Monad (when)
 import Data.Foldable (traverse_)
-import Data.List (sortOn)
+import Data.List (find, sortOn)
 import Data.List.NonEmpty (NonEmpty (..))
 import qualified Data.List.NonEmpty as NE
-import Data.Maybe (maybeToList)
+import Data.Maybe (isJust, maybeToList)
 import Data.Text (Text)
 import qualified Data.Text as Text
 import Data.Time
@@ -49,7 +50,6 @@ import Error.Diagnose
 import qualified Money.Account as Account
 import qualified Money.Account as Money (Account)
 import Money.Amount (Rounding (..))
-import qualified Money.Amount as Amount
 import Money.QuantisationFactor (QuantisationFactor)
 
 -- | What the aggregator must be told rather than decide.
@@ -185,6 +185,8 @@ data StripeError
     StripeErrorRefundsExceedSales !Month !Rational
   | -- | Month, the configured fee VAT rate, the fee, the tax Stripe charged on it.
     StripeErrorFeeRateDisagrees !Month !Rational !Money.Account !Money.Account
+  | -- | Month, rate, sales refunded, tax refunded.
+    StripeErrorRefundedTaxDisagrees !Month !Rational !Money.Account !Money.Account
   | -- | Month, which report, the currency the row stated.
     StripeErrorWrongCurrency !Month !ReportTypeId !Text
   deriving stock (Show)
@@ -231,8 +233,10 @@ instance ToReport StripeError where
                     concat [showRate rate, ","]
                   ]
               )
-              [ "which is not a rate this ledger's VAT report can name.",
-                "A rate centjes-switzerland cannot name cannot be declared."
+              [ "which is either not a rate this ledger's VAT report can name,",
+                "or one that no rounding of that net comes to that tax at.",
+                "A rate centjes-switzerland cannot name cannot be declared,",
+                "and a ratio that no rounding bears out fails centjes check."
               ]
           StripeErrorHomeNontaxable month country taxable nontaxable ->
             stripeErr
@@ -315,6 +319,23 @@ instance ToReport StripeError where
               [ unwords ["The rate Stripe charges VAT on its fees at is configured, and is set to", concat [showRate rate, "."]],
                 "Either it has changed, or this month's fees were taxed at more than one rate.",
                 "Check Stripe's tax invoice for the month and set fees-vat-rate to what it says."
+              ]
+          StripeErrorRefundedTaxDisagrees month rate refunded tax ->
+            stripeErr
+              "SE_REFUNDED_TAX_DISAGREES"
+              ( unwords
+                  [ inMonth month,
+                    "Stripe refunded",
+                    show tax,
+                    "of tax on",
+                    concat [show refunded, ","],
+                    "which no rounding at",
+                    showRate rate,
+                    "comes to."
+                  ]
+              )
+              [ "A ratio that no rounding bears out fails centjes check.",
+                "Book this month by hand."
               ]
 
 showRate :: Rational -> String
@@ -406,17 +427,23 @@ aggregateMonth AggregateSettings {..} quantisationFactor MonthReports {..} = do
                         StripeErrorNoVATRate month taxRowCountry taxRowReportedRate taxRowTaxable taxRowCollected
                     Just rate -> pure rate
                 net <- requireSubtract month taxRowTaxable taxRowRefundedSales
-                if net < Account.zero
-                  then validationFailure $ StripeErrorRefundsExceedSales month rate
-                  else
-                    pure
-                      RevenueAtRate
-                        { revenueAtRateRate = rate,
-                          revenueAtRateNet = Account.negate taxRowTaxable,
-                          revenueAtRateTax = Account.negate taxRowCollected,
-                          revenueAtRateRefundedNet = taxRowRefundedSales,
-                          revenueAtRateRefundedTax = taxRowRefundedTax
-                        }
+                when (net < Account.zero) $
+                  validationFailure $
+                    StripeErrorRefundsExceedSales month rate
+                -- Checked here rather than left to the emitter, so that a month whose refund
+                -- no ratio can describe is held back like any other month that does not
+                -- aggregate, instead of failing the whole run.
+                when (taxRowRefundedTax /= Account.zero && not (rateFits rate taxRowRefundedSales taxRowRefundedTax)) $
+                  validationFailure $
+                    StripeErrorRefundedTaxDisagrees month rate taxRowRefundedSales taxRowRefundedTax
+                pure
+                  RevenueAtRate
+                    { revenueAtRateRate = rate,
+                      revenueAtRateNet = Account.negate taxRowTaxable,
+                      revenueAtRateTax = Account.negate taxRowCollected,
+                      revenueAtRateRefundedNet = taxRowRefundedSales,
+                      revenueAtRateRefundedTax = taxRowRefundedTax
+                    }
         )
         homeRows
 
@@ -526,27 +553,32 @@ rowVATRate nameable reported taxable collected =
     then Just reported
     else Nothing
 
--- | Whether a rate is within a minor unit of accounting for this tax on this net.
+-- | Whether some rounding of this net at this rate comes to this tax.
 --
--- A minor unit of slack rather than exact equality, because the rounding Stripe used is
--- not stated anywhere: nearest and truncating differ by a rappen and both are defensible.
+-- Not only the nearest one, because Stripe rounds the tax of every charge separately and
+-- then adds them up, so a month's total can sit a minor unit off the rate applied to the
+-- month's total.
+-- Any further off and no ratio can describe it, so the month is refused rather than
+-- written into a ledger that @centjes check@ then rejects.
 -- Slack that wide is what makes a small fee unable to name its own rate, which is why the
 -- fee rate is configured rather than inferred.
 rateFits :: Rational -> Money.Account -> Money.Account -> Bool
-rateFits rate net tax = case taxAt net rate of
-  Nothing -> False
-  Just atRate -> case Account.subtract atRate tax of
-    Nothing -> False
-    -- One minor unit of the currency, as an amount rather than as the number one.
-    Just difference -> Account.abs difference <= Amount.fromMinimalQuantisations 1
+rateFits rate net tax = isJust (taxRounding rate net tax)
 
--- | The tax a rate produces on an amount.
+-- | The rounding that takes a net amount at a rate to the tax charged on it.
+--
+-- This is the rounding a ratio has to name for @centjes check@ to accept it, so the
+-- signs matter: pass the amounts as they are posted.
+-- Nearest comes first because it is what a ratio means when it names no rounding.
 --
 -- Left to 'Account.fraction' rather than done by hand on minor units, because rounding
 -- a fraction of money is exactly the sort of arithmetic that has a right answer and
--- several plausible wrong ones.  Nearest, because that is how a tax is rounded.
-taxAt :: Money.Account -> Rational -> Maybe Money.Account
-taxAt net rate = fst (Account.fraction RoundNearest net rate)
+-- several plausible wrong ones.
+taxRounding :: Rational -> Money.Account -> Money.Account -> Maybe Rounding
+taxRounding rate net tax =
+  find
+    (\rounding -> fst (Account.fraction rounding net rate) == Just tax)
+    [RoundNearest, RoundUp, RoundDown]
 
 activityGross ::
   Month ->

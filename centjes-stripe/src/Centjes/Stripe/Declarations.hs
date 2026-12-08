@@ -37,6 +37,7 @@ import Data.Validity (ValidationChain)
 import Error.Diagnose
 import qualified Money.Account as Account
 import qualified Money.Account as Money (Account)
+import Money.Amount (Rounding (..))
 import Money.QuantisationFactor (QuantisationFactor (..))
 import qualified Money.QuantisationFactor as QuantisationFactor
 import qualified Numeric.DecimalLiteral as DecimalLiteral
@@ -84,6 +85,8 @@ data DeclarationSettings = DeclarationSettings
 data DeclarationError
   = DeclarationErrorUnrepresentableAmount !QuantisationFactor !Money.Account
   | DeclarationErrorUnrepresentableRate !Rational
+  | -- | Rate, net, tax.
+    DeclarationErrorUnroundableTax !Rational !Money.Account !Money.Account
   | DeclarationErrorUnrepresentableDescription !Text ![ValidationChain]
   | DeclarationErrorUnrepresentableComment !Text ![ValidationChain]
   | DeclarationErrorUnrepresentableAttachment !String !String
@@ -104,6 +107,21 @@ instance ToReport DeclarationError where
               "SD_UNREPRESENTABLE_RATE"
               (unwords ["Cannot write the rate", show (fromRational rate :: Double), "as a decimal"])
               []
+          DeclarationErrorUnroundableTax rate net tax ->
+            stripeErr
+              "SD_UNROUNDABLE_TAX"
+              ( unwords
+                  [ "No rounding of",
+                    show net,
+                    "at",
+                    show (fromRational (rate * 100) :: Double),
+                    "percent comes to the tax of",
+                    show tax
+                  ]
+              )
+              [ "centjes check would reject the ratio on this VAT posting whatever rounding it named.",
+                "Book this month by hand."
+              ]
           DeclarationErrorUnrepresentableDescription t reason ->
             stripeErr
               "SD_UNREPRESENTABLE_DESCRIPTION"
@@ -257,6 +275,7 @@ salesTransaction DeclarationSettings {..} quantisationFactor currency StripeMont
                     quantisationFactor
                     currency
                     declarationSettingsVATIncomeAccountName
+                    revenueAtRateNet
                     revenueAtRateTax
                     revenueAtRateRate
                 pure [netPosting, vatPosting]
@@ -325,6 +344,7 @@ refundsTransaction DeclarationSettings {..} quantisationFactor currency StripeMo
                         quantisationFactor
                         currency
                         declarationSettingsVATExpensesAccountName
+                        revenueAtRateRefundedNet
                         revenueAtRateRefundedTax
                         revenueAtRateRate
                     pure [refundPosting, vatPosting]
@@ -384,6 +404,7 @@ feesTransaction DeclarationSettings {..} quantisationFactor currency StripeMonth
                         quantisationFactor
                         currency
                         declarationSettingsVATExpensesAccountName
+                        feeLineAmount
                         feeLineTax
                         rate
                     pure [feePosting, vatPosting]
@@ -520,26 +541,40 @@ posting quantisationFactor currency accountName account = do
 -- | A VAT posting, carrying the rate as an exclusive percentage ratio.
 --
 -- Exclusive because Stripe's amounts are net of tax, and a percentage because
--- @centjes-switzerland@ only accepts a percentage there.  The ratio is never checked
--- arithmetically by centjes, which is what lets the posted tax be what Stripe actually
--- collected rather than the rate applied to the month's total.  The collected amount is
--- the number that has to be paid over, so it is the defensible one.
+-- @centjes-switzerland@ only accepts a percentage there.
+--
+-- The posted tax is what Stripe actually collected rather than the rate applied to the
+-- month's total, because the collected amount is the number that has to be paid over.
+-- @centjes check@ holds the tax to the net posting before it at the ratio's rounding,
+-- and Stripe rounds per charge, so the ratio names whichever rounding comes to the
+-- collected tax.
 ratioPosting ::
   QuantisationFactor ->
   CurrencySymbol ->
   AccountName ->
+  -- | The net amount the tax is on, as posted.
+  Money.Account ->
+  -- | The tax, as posted.
   Money.Account ->
   Rational ->
   Validation DeclarationError (Commented () (Posting ()))
-ratioPosting quantisationFactor currency accountName account rate = do
-  Commented (Located _ p) _ <- posting quantisationFactor currency accountName account
+ratioPosting quantisationFactor currency accountName net tax rate = do
+  Commented (Located _ p) _ <- posting quantisationFactor currency accountName tax
   rateLiteral <- case DecimalLiteral.fromRational (rate * 100) of
     Nothing -> validationFailure $ DeclarationErrorUnrepresentableRate rate
     Just rateLiteral -> pure rateLiteral
+  rounding <- case taxRounding rate net tax of
+    Nothing -> validationFailure $ DeclarationErrorUnroundableTax rate net tax
+    Just rounding -> pure rounding
   let ratioExpression =
         RatioExpression
           { ratioExpressionInclusive = Just False,
-            ratioExpressionRounding = Nothing,
+            ratioExpressionRounding = case rounding of
+              -- What a ratio means when it names no rounding, so existing ledgers keep
+              -- reading the way they always have.
+              RoundNearest -> Nothing
+              RoundUp -> Just RoundUp
+              RoundDown -> Just RoundDown,
             ratioExpressionRationalExpression =
               noLoc
                 RationalExpression

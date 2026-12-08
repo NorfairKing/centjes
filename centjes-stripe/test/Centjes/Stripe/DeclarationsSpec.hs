@@ -4,17 +4,20 @@
 
 module Centjes.Stripe.DeclarationsSpec (spec) where
 
+import Centjes.Compile (compileDeclarations)
 import Centjes.Format (formatModule)
 import Centjes.Location
 import Centjes.Module
 import Centjes.Parse (parseModule)
 import Centjes.Parse.TestUtils (shouldParse)
+import Centjes.Report.EvaluatedLedger (produceEvaluatedLedger)
 import Centjes.Stripe.Aggregate
 import Centjes.Stripe.Declarations
 import Centjes.Validation
 import Data.List (inits)
 import Data.Maybe (isJust, maybeToList)
 import Data.Text (Text)
+import qualified Data.Text as Text
 import Data.Time.Calendar (fromGregorian)
 import Data.Time.Calendar.Month
 import qualified Money.Account as Account
@@ -382,3 +385,48 @@ spec = do
       parsed <- shouldParse parseModule here [relfile|stripe.cent|] rendered
       render' (map (noLoc . stripDeclarationAnnotation . locatedValue) (moduleDeclarations parsed))
         `shouldBe` rendered
+
+    -- Stripe rounds the tax on every charge separately, so a month's total tax can be a
+    -- rappen off the rate applied to the month's total net.  centjes check holds a ratio
+    -- to the rounding it names, so the emitted ratio has to name one that reproduces
+    -- what Stripe actually charged.
+    it "writes VAT that centjes accepts when Stripe's rounding per charge does not match the total's" $ do
+      let november :: StripeMonth
+          november =
+            emptyMonth
+              { stripeMonthMonth = YearMonth 2026 11,
+                stripeMonthDomesticRevenues =
+                  [ RevenueAtRate
+                      { revenueAtRateRate = 0.081,
+                        revenueAtRateNet = account (-21_722),
+                        revenueAtRateTax = account (-1_760),
+                        revenueAtRateRefundedNet = account 21_722,
+                        revenueAtRateRefundedTax = account 1_760
+                      }
+                  ],
+                stripeMonthFees =
+                  [ FeeLine "Invoicing - Starter" (account 137) (account 12) (Just 0.081),
+                    FeeLine "Stripe Tax - integration fee" (account 118) (account 9) (Just 0.081)
+                  ],
+                stripeMonthClosingBalance = account (-276)
+              }
+      here <- getCurrentDir
+      let rendered =
+            Text.unlines
+              [ "currency CHF 0.01",
+                "account assets:stripe",
+                "account income:domestic",
+                "account income:VAT",
+                "account expenses:banking:stripe",
+                "account expenses:refunds",
+                "account expenses:VAT",
+                "tag deductible",
+                "tag duplicate-attachment",
+                render (emit [november])
+              ]
+      parsed <- shouldParse parseModule here [relfile|stripe.cent|] rendered
+      case compileDeclarations (moduleDeclarations parsed) of
+        ValidationFailure errs -> expectationFailure $ show errs
+        ValidationSuccess ledger -> case produceEvaluatedLedger ledger of
+          ValidationFailure errs -> expectationFailure $ show errs
+          ValidationSuccess _ -> pure ()

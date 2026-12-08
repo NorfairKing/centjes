@@ -44,6 +44,7 @@ spec = do
         StripeErrorRefundsExceedSales {} -> StripeErrorKindRefundsExceedSales
         StripeErrorFeeRateDisagrees {} -> StripeErrorKindFeeRateDisagrees
         StripeErrorWrongCurrency {} -> StripeErrorKindWrongCurrency
+        StripeErrorRefundedTaxDisagrees {} -> StripeErrorKindRefundedTaxDisagrees
   let chf :: QuantisationFactor
       chf = QuantisationFactor 100
   -- One tax report row: country, rate, taxable, non-taxable, collected, refunded sales.
@@ -163,7 +164,12 @@ spec = do
     -- Stripe rounds each charge's tax and then adds them up, so a month's total can sit a
     -- rappen off the rate applied to the month's total.
     it "allows the amounts to be a minor unit off the stated rate" $
-      rowVATRate swissVATRates 0.081 (account 100_000) (account 8_101) `shouldBe` Just 0.081
+      rowVATRate swissVATRates 0.081 (account 21_722) (account 1_760) `shouldBe` Just 0.081
+
+    -- 8.1% of 1000.00 is exactly 81.00, so no rounding comes to 81.01, and a ratio
+    -- claiming one would fail centjes check.
+    it "refuses a tax that no rounding of the stated rate comes to" $
+      rowVATRate swissVATRates 0.081 (account 100_000) (account 8_101) `shouldBe` Nothing
 
     -- The check that matters: the report saying one rate while the money says another means
     -- one of the two is not what it appears to be, and guessing which would be a guess
@@ -211,6 +217,21 @@ spec = do
           stripeMonthForeignRevenue month `shouldBe` Nothing
           map revenueAtRateRefundedNet (stripeMonthDomesticRevenues month) `shouldBe` [account 10_000]
           map revenueAtRateRefundedTax (stripeMonthDomesticRevenues month) `shouldBe` [account 810]
+
+    -- 8.1% of 100.00 is exactly 8.10, so no rounding comes to 8.11, and the refund's VAT
+    -- posting would fail centjes check.
+    it "refuses refunded tax that no rounding of the rate comes to" $ do
+      reports <-
+        monthReportsWith
+          (YearMonth 2026 8)
+          [ ( [relfile|tax.csv|],
+              taxCsv ["\"CH\",\"country\",\"SWITZERLAND\",\"0.081\",\"chf\",\"1000.00\",\"81.00\",\"1000.00\",\"0.00\",\"100.00\",\"8.11\"\n"]
+            )
+          ]
+          []
+      case aggregateMonth settings chf reports of
+        ValidationFailure errs -> map stripeErrorKind (foldr (:) [] errs) `shouldContain` [StripeErrorKindRefundedTaxDisagrees]
+        ValidationSuccess _ -> expectationFailure "Expected refunded tax that no rounding comes to to be refused"
 
     it "reads the fee that carried no tax as carrying no rate" $ do
       reports <- monthReports (YearMonth 2026 7) []
@@ -475,4 +496,5 @@ data StripeErrorKind
   | StripeErrorKindRefundsExceedSales
   | StripeErrorKindFeeRateDisagrees
   | StripeErrorKindWrongCurrency
+  | StripeErrorKindRefundedTaxDisagrees
   deriving (Show, Eq)
