@@ -356,6 +356,9 @@ extra-source-files:
     test_resources/net-worth/valid/multi-currency.cent
     test_resources/net-worth/valid/multi-currency.config
     test_resources/net-worth/valid/multi-currency.txt
+    test_resources/net-worth/valid/price-after-last-transaction-with-end.cent
+    test_resources/net-worth/valid/price-after-last-transaction-with-end.config
+    test_resources/net-worth/valid/price-after-last-transaction-with-end.txt
     test_resources/net-worth/valid/single-currency.cent
     test_resources/net-worth/valid/single-currency.config
     test_resources/net-worth/valid/single-currency.txt

@@ -16,6 +16,7 @@ import Centjes.AccountType
 import Centjes.Convert
 import Centjes.Convert.MemoisedPriceGraph (MemoisedPriceGraph)
 import qualified Centjes.Convert.MemoisedPriceGraph as MemoisedPriceGraph
+import Centjes.Convert.PriceGraph (PriceGraph)
 import Centjes.Ledger
 import Centjes.Location
 import Centjes.Report.Balance (BalanceReport (..))
@@ -205,11 +206,12 @@ produceMultiCurrencyReport mBegin mEnd evaluatedLedger = do
 
 -- | Build a map from Day to (asset+liability balances, price graph) snapshots.
 --
--- Only transaction entries create snapshots (determining the date range).
--- Price-only days are not included as they don't change balances.
--- The price graph used is the one from the transaction's evaluated state,
--- which already incorporates all prices declared on or before that day.
+-- Price declarations create snapshots too, so that a price declared after the
+-- last transaction still determines the net worth from its day onwards.
+-- Every entry carries the cumulative balances and price graph, so the last
+-- entry of a day determines that day's snapshot.
 buildDaySnapshots ::
+  forall ann.
   (Ord ann) =>
   Map AccountName (GenLocated ann (Account ann)) ->
   Vector (EvaluatedEntry ann) ->
@@ -220,12 +222,31 @@ buildDaySnapshots accounts = V.foldl' go M.empty
       EvaluatedEntryTransaction evaluatedTransaction ->
         let Located _ t = evaluatedTransactionLocated evaluatedTransaction
             Located _ ts = transactionTimestamp t
-            day = Timestamp.toDay ts
-            balances = evaluatedTransactionBalancesWithoutVirtual evaluatedTransaction
-            priceGraph = MemoisedPriceGraph.fromPriceGraph (evaluatedTransactionPriceGraph evaluatedTransaction)
-            filtered = M.filterWithKey isAssetOrLiability balances
-         in M.insert day (filtered, priceGraph) m
-      EvaluatedEntryPrice _ -> m
+         in insertSnapshot
+              ts
+              (evaluatedTransactionBalancesWithoutVirtual evaluatedTransaction)
+              (evaluatedTransactionPriceGraph evaluatedTransaction)
+              m
+      EvaluatedEntryPrice evaluatedPrice ->
+        let Located _ p = evaluatedPriceLocated evaluatedPrice
+            Located _ ts = priceTimestamp p
+         in insertSnapshot
+              ts
+              (evaluatedPriceBalancesWithoutVirtual evaluatedPrice)
+              (evaluatedPricePriceGraph evaluatedPrice)
+              m
+    insertSnapshot ::
+      Timestamp ->
+      AccountBalances ann ->
+      PriceGraph Day (Commodity ann) ->
+      Map Day (AccountBalances ann, MemoisedPriceGraph (Commodity ann)) ->
+      Map Day (AccountBalances ann, MemoisedPriceGraph (Commodity ann))
+    insertSnapshot ts balances priceGraph =
+      M.insert
+        (Timestamp.toDay ts)
+        ( M.filterWithKey isAssetOrLiability balances,
+          MemoisedPriceGraph.fromPriceGraph priceGraph
+        )
     isAssetOrLiability an _ = case M.lookup an accounts of
       Nothing -> False
       Just (Located _ acc) -> case accountType acc of
